@@ -61,9 +61,9 @@ df_p_r <-merge(df_p_long,df_r_long,by=c('gene','metabolite'))
 df_p_r<- df_p_r[df_p_r$p_adj<0.05 & abs(df_p_r$cor)>0.2,]
 
 df_p_r$pair <- paste0(df_p_r$celltype,'_',df_p_r$gene)
-df_p_r_X68<- df_p_r[df_p_r$pair %in% sig_gene_df$pair,]
+df_p_r_meta<- df_p_r[df_p_r$pair %in% sig_gene_df$pair,]
 
-write.csv(df_p_r_X68,'../result/5_DESWAN_for_metabolites_and_lipids/rna_meta_spearman_age68.csv')
+write.csv(df_p_r_meta,'../result/5_DESWAN_for_metabolites_and_lipids/rna_meta_spearman_age68.csv')
 
 
 #Association analysis between gene expression and lipid levels
@@ -123,6 +123,14 @@ df_p_r <-merge(df_p_long,df_r_long,by=c('gene','lipid'))
 df_p_r<- df_p_r[df_p_r$p_adj<0.05 & abs(df_p_r$cor)>0.2,]
 
 df_p_r$pair <- paste0(df_p_r$celltype,'_',df_p_r$gene)
-df_p_r_X6<- df_p_r[df_p_r$pair %in% sig_gene_df$pair,]
+df_p_r_lipid<- df_p_r[df_p_r$pair %in% sig_gene_df$pair,]
 
-write.csv(df_p_r_X6,'../result/5_DESWAN_for_metabolites_and_lipids/rna_lipid_spearman_age6.csv')
+write.csv(df_p_r_lipid,'../result/5_DESWAN_for_metabolites_and_lipids/rna_lipid_spearman_age6.csv')
+
+df_p_r_lipid$type <- 'lipid'
+df_p_r_meta$type <- 'metabolite'
+
+df_meta_lip<- rbind(df_p_r_meta[c('celltype','gene','metabolite','p_adj','cor','pair','type')],
+      df_p_r_lipid[c('celltype','gene','metabolite','p_adj','cor','pair','type')])
+
+write.csv(df_meta_lip,'../result/5_DESWAN_for_metabolites_and_lipids/sig_assciation_meta_lip.csv')
