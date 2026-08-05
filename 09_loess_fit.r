@@ -1,6 +1,10 @@
 library(stats)
 library(dplyr)
+library(tidyr)
 library(data.table)
+library(RColorBrewer)
+library(ggplot2)
+
 
 args <- commandArgs(trailingOnly = TRUE)
 ct <- args[1]
@@ -61,3 +65,72 @@ output_path <- paste0("../result/3_trajectory/loess/", ct, ".csv")
 write.csv(all_df, output_path)
 
 print('LOESS fitting completed.')
+
+
+all_mean_df <- data.frame()
+for (ct in cts) {
+if (file.exists(paste0("../result/3_trajectory/loess/",ct,".csv"))){
+df = data.frame(fread(paste0("../result/3_trajectory/loess/",ct,".csv")))
+colnames(df)[1] <- 'gene'
+df <- df[,-1]
+mat <- as.matrix(t(scale(t(df))))
+mean_df <- t(colMeans(mat, na.rm = TRUE))
+rownames(mean_df) <- ct  
+all_mean_df= rbind(all_mean_df,mean_df)} } 
+
+colnames(all_mean_df)<- 1:100
+
+pred_df <- all_mean_df %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("cell_type") %>%
+  pivot_longer(
+    cols = -cell_type,
+    names_to = "Age",
+    values_to = "pred"
+  )
+
+pred_df$Age <- as.numeric(pred_df$Age)
+
+ct_order <- c(
+  "memory_B_IGHMlo",
+  "gdT_GZMKhi",
+  "atypical_B",
+  "CD8+_T_GZMKhi",
+  "CD8+_T_GZMBhi",
+  "CD56+_NK",
+  "CD4+_T_cyt",
+  "CD16+_NK",
+  "ILC",
+  "CD4+_T_naive",
+  "Treg",
+  "CD4+_T_cm",
+  "CD16+_Monocyte",
+  "cDC2",
+  "CD4+_T_em",
+  "CD14+_Monocyte",
+  "gdT_GZMBhi",
+  "cDC1",
+  "CD8+_T_naive",
+  "MAIT",
+  "Plasma_Cell",
+  "DC_SIGLEC6hi",
+  "pDC",
+  "naive_B",
+  "memory_B_IGHMhi",
+  "dnT"
+)
+
+pred_df$cell_type <- factor(pred_df$cell_type, levels = rev(ct_order))
+
+ggplot(pred_df, aes(x = Age, y = cell_type, fill = z)) +
+  geom_tile(height = 0.9) +
+  scale_fill_gradientn(
+    colours = rev(colorRampPalette(brewer.pal(11, "Spectral"))(256)),
+    limits = c(-2, 2),
+    oob = scales::squish,
+    name = "z-score"
+  ) +
+  labs(x = "Age (years)", y = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(panel.grid = element_blank())
+
