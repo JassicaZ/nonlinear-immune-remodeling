@@ -38,7 +38,7 @@ start_time <- Sys.time()
 res.DEswan <- DEswan(
   data.df = mat4deswan,
   qt = cli4deswan$age,
-  window.center = seq(4, 20, 2),
+  window.center = seq(4.5, 20.5, 2),
   buckets.size = 4,
   covariates = cli4deswan['sex']
 )
@@ -62,7 +62,7 @@ start_time <- Sys.time()
 res.DEswan <- DEswan(
   data.df = mat4deswan,
   qt = cli4deswan$age,
-  window.center = seq(4, 20, 2),
+  window.center = seq(4.5, 20.5, 2),
   buckets.size = 4,
   covariates = cli4deswan['sex']
 )

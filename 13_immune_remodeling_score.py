@@ -7,39 +7,35 @@ from sklearn.model_selection import StratifiedKFold
 
 
 # Input / output folders
+input_fold = '../result/4_DESWAN_for_gene_expression/sig_df'
+output_fold = '../result/5_peak_gene_model'
 
-default_dir = '../result/5_peak_gene_model'
+
+# 1. First-pass feature selection: select genes with adjusted p < 1e-4 at age 6
+df = pd.read_csv(f"{input_fold}/peak_sig_gene.csv", index_col=0)
+df_6 = df[df['age'] == 6]
+df_6[df_6['q_value'] < 0.0001].to_csv(f"{output_fold}/peak_sig_gene_X6.csv")
 
 
-# 1. First-pass feature selection: select genes significantly associated with serum metabolite or lipid abundances in the last section.
-df_association = pd.read_csv(f"../result/5_DESWAN_for_metabolites_and_lipids/sig_assciation_meta_lip.csv", index_col=0)
-for i in ['train', 'pj', 'T1D', 'SLE', 'CD', 'JIA']:
-    df = pd.read_csv(f"{default_dir}/{i}/{i}_expr_all.csv", index_col=0)
-    df = df.loc[df_association['pair'].unique(), :]
-    df.to_csv(f"{default_dir}/{i}/{i}_expr_peak6.csv")
 # 2. Load expression and clinical data for training, test, and disease cohorts
 
 ##2.1 train and healthy validation cohort
-train_df = pd.read_csv(f"{default_dir}/train/train_expr_peak6.csv", index_col=0)
-test_df = pd.read_csv(f"{default_dir}/pj/pj_expr_peak6.csv", index_col=0)
-cli = pd.read_csv(f"{default_dir}/cli.csv", index_col=0)
-cli_pj = pd.read_csv(f"{default_dir}/pj/pj_cli.csv", index_col=0)
+train_df = pd.read_csv(f"{input_fold}/train/train_expr_peak6_0001.csv", index_col=0)
+test_df = pd.read_csv(f"{input_fold}/pj/pj_expr_peak6_0001.csv", index_col=0)
+cli = pd.read_csv(f"{input_fold}/cli.csv", index_col=0)
+cli_pj = pd.read_csv(f"{input_fold}/pj/pj_cli.csv", index_col=0)
 
 ## 2.2 T1D
-t1d_df = pd.read_csv(f"{default_dir}/T1D/T1D_expr_peak6.csv", index_col=0)
-cli_t1d = pd.read_csv(f"{default_dir}/T1D/T1D_cli.csv", index_col=0)
+t1d_df = pd.read_csv(f"{input_fold}/T1D/T1D_expr_peak6_0001.csv", index_col=0)
+cli_t1d = pd.read_csv(f"{input_fold}/T1D/T1D_cli.csv", index_col=0)
 
 ## 2.3 SLE
-sle_df = pd.read_csv(f"{default_dir}/SLE/SLE_expr_peak6.csv", index_col=0)
-cli_sle = pd.read_csv(f"{default_dir}/SLE/SLE_cli.csv", index_col=0)
+sle_df = pd.read_csv(f"{input_fold}/SLE/SLE_expr_peak6_0001.csv", index_col=0)
+cli_sle = pd.read_csv(f"{input_fold}/SLE/SLE_cli.csv", index_col=0)
 
 ## 2.4 CD
-cd_df = pd.read_csv(f"{default_dir}/CD/CD_expr_peak6.csv", index_col=0)
-cli_cd = pd.read_csv(f"{default_dir}/CD/CD_cli.csv", index_col=0)
-
-## 2.5 JIA
-jia_df =  pd.read_csv(f"{default_dir}/JIA/JIA_expr_peak6.csv", index_col=0)
-cli_jia= pd.read_csv(f"{default_dir}/JIA/JIA_cli.csv", index_col=0)
+cd_df = pd.read_csv(f"{input_fold}/CD/CD_expr_peak6_0001.csv", index_col=0)
+cli_cd = pd.read_csv(f"{input_fold}/CD/CD_cli.csv", index_col=0)
 
 # 3. Data preprocessing
 
@@ -57,11 +53,21 @@ y_test = cli_pj['age_group']
 X_test = test_df.T
 
 
+# Ensure all cohorts contain the same features (genes)
+selected = list(
+    set(X_train.columns)
+    & set(X_test.columns)
+    & set(sle_df.index)
+    & set(t1d_df.index)
+    & set(cd_df.index)
+)
+X_train = X_train[list(selected)]
+
 
 # 4. Second-pass feature selection: RFECV (recursive feature elimination with CV)
-strkfold = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+strkfold = StratifiedKFold(n_splits=10, shuffle=True, random_state=42)
 base_logistic = sklearn.linear_model.LogisticRegression(random_state=42, C=0.1, max_iter=1000)
-rfecv = RFECV(estimator=base_logistic, cv=strkfold, n_jobs=-1, scoring='roc_auc')
+rfecv = RFECV(estimator=base_logistic, cv=strkfold, n_jobs=-1, scoring='average_precision')
 rfecv.fit(X_train, y_train)
 
 selected_features = X_train.columns[rfecv.support_]
@@ -73,12 +79,12 @@ X_test = X_test[list(selected_features)]
 # 5. Model training using SelfPacedEnsembleClassifier from imbens
 np.random.seed(42)
 base_logistic = sklearn.linear_model.LogisticRegression(random_state=42, C=0.1, max_iter=1000)
-logistic = imbens.ensemble.SelfPacedEnsembleClassifier(n_estimators=80, estimator=base_logistic)
+logistic = imbens.ensemble.SelfPacedEnsembleClassifier(n_estimators=200, estimator=base_logistic)
 logistic.fit(X_train, y_train)
 
 
 import pickle
-with open(f'{default_dir}/model.pkl', 'wb') as f:
+with open(f'{output_fold}/model.pkl', 'wb') as f:
     pickle.dump(logistic, f)
 
 
@@ -86,7 +92,7 @@ with open(f'{default_dir}/model.pkl', 'wb') as f:
 ## 6.1 Score the training cohort
 score_train = logistic.predict_proba(X_train)[:, 1]
 result_train = pd.DataFrame({'age': cli['age'], 'remodeling_score': score_train, 'sex': cli['sex']})
-result_train.to_csv(f'{default_dir}/train_result.csv', index=False)
+result_train.to_csv(f'{output_fold}/train_result.csv', index=False)
 
 ## 6.2 Score the validation cohorts
 def IDS(df, cli_df, name):
@@ -108,7 +114,7 @@ def IDS(df, cli_df, name):
         'age': cli_sub['age'],
         'sex': cli_sub['sex']
     })
-    result.to_csv(f"{default_dir}/{name}_result.csv", index=False)
+    result.to_csv(f"{output_fold}/{name}_result.csv", index=False)
     return result
 
 
@@ -116,8 +122,7 @@ disease_data = {
     'test': (test_df, cli_pj),  # healthy validation cohort
     'SLE': (sle_df, cli_sle),
     'CD': (cd_df, cli_cd),
-    'T1D': (t1d_df, cli_t1d),
-    'JIA': (jia_df, cli_jia)
+    'T1D': (t1d_df, cli_t1d)
 }
 
 results = {}
@@ -129,7 +134,7 @@ for name, (df_cohort, cli_cohort) in disease_data.items():
 from sklearn.inspection import permutation_importance
 
 perm_res = permutation_importance(
-    logistic, X_test, y_test, n_repeats=100, random_state=42, scoring='roc_auc'
+    logistic, X_test, y_test, n_repeats=100, random_state=42, scoring='average_precision'
 )
 
 imp = perm_res.importances_mean
@@ -142,4 +147,4 @@ df_imp = pd.DataFrame({
 }).sort_values('relative_importance', ascending=False)
 
 df_imp[['ct', 'gene']] = df_imp['feature'].str.rsplit('_', n=1, expand=True)
-df_imp.to_csv(f"{default_dir}/model_importance.csv", index=False)
+df_imp.to_csv(f"{output_fold}/model_importance.csv", index=False)

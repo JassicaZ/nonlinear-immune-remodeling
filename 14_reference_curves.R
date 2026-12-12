@@ -12,7 +12,7 @@ input_dir <- '../result/5_peak_gene_model/'
 # 1. Load training and validation data
 train_df <- read.csv(paste0(input_dir, 'train_result.csv'), row.names = 1)
 
-cohort_names <- c('SLE', 'CD', 'T1D','JIA', 'test')
+cohort_names <- c('SLE', 'CD', 'T1D', 'test')
 cohort_list <- list()
 
 for (cohort in cohort_names) {
@@ -72,48 +72,44 @@ plot(fit_LMSP)
 plot(fit_LMST)
 #Final model selection: BCPE (LMSP)
 
-# 3. model fitting with BCCG family (LMS)
-fit_LMS <- gamlss(
-  test_prob ~ pb(age),          
+# 3. model fitting with BCPE family (LMSP)
+fit_LMSP <- gamlss(
+  remodeling_score ~ pb(age),
   sigma.formula = ~ pb(age),
   nu.formula = ~ pb(age),
-  family = BCCG,
-  data = df,
-control= gamlss.control(n.cyc =100,trace=FALSE)
+  tau.formula = ~ pb(age),
+  family = BCPE,
+  data = train_df,
+  control = gamlss.control(n.cyc = 100, trace = FALSE)
 )
-saveRDS(fit_LMS, paste0(input_dir, 'fit_LMS.rds'))
+saveRDS(fit_LMSP, paste0(input_dir, 'fit_LMSP.rds'))
 
 
 # 4. Z-score calculation
 ## 4.1 Function to calculate Z-score based on BCPE model
-get_zscore_LMS <- function(model, newdata) {
+get_zscore_BCPE <- function(model, newdata) {
+  newdata_pred <- newdata[, 'age', drop = FALSE]
+  pred <- predictAll(model, newdata = newdata_pred, type = 'response', data = train_df)
 
-  newdata_pred <- newdata[, "age", drop = FALSE]
+  y <- newdata$remodeling_score
+  mu <- pred$mu
+  sigma <- pred$sigma
+  nu <- pred$nu
+  tau <- pred$tau
 
-  pred <- predictAll(
-    model,
-    newdata = newdata_pred,
-    type = "response",
-    data = df
-  )
-
-  y      <- newdata$test_prob
-  mu     <- pred$mu
-  sigma  <- pred$sigma
-  lambda <- pred$nu   # L parameter
-
-  z <- ifelse(
-    abs(lambda) > 1e-6,
-    ((y / mu)^lambda - 1) / (lambda * sigma),
+  t <- ifelse(
+    abs(nu) > 1e-6,
+    ((y / mu)^nu - 1) / (nu * sigma),
     log(y / mu) / sigma
   )
 
-  return(z)
+  p <- pPE(t, mu = 0, sigma = 1, nu = tau)
+  qnorm(p)
 }
 
 
 ## 4.2 Z-score for training cohort 
-train_zscores <- get_zscore_LMS(fit_LMS, train_df)
+train_zscores <- get_zscore_BCPE(fit_LMSP, train_df)
 
 train_summary <- tibble(
   diagnosis = 'train',
@@ -128,7 +124,6 @@ DIAGNOSIS_LABELS <- c(
   SLE = 'SLE',
   CD = 'CD',
   T1D = 'T1D',
-  JIA = 'JIA',
   test = 'Test'
 )
 
@@ -136,7 +131,7 @@ zscore_long <- imap_dfr(cohort_list, function(df, disease_name) {
   message('calculate z-score: ', disease_name)
 
   df_clean <- df %>% filter(!is.na(age), !is.na(remodeling_score))
-  z <- get_zscore_LMS(fit_LMS, df_clean)
+  z <- get_zscore_BCPE(fit_LMSP, df_clean)
 
   tibble(
     diagnosis = disease_name,
